@@ -1,6 +1,8 @@
 import js from "@eslint/js";
 
 export default [
+	// src 下的文件共用油猴闭包，构建后在完整脚本上检查作用域。
+	{ ignores: ["src/**"] },
 	js.configs.recommended,
 	{
 		files: ["**/*.user.js"],

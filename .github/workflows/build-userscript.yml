@@ -1,0 +1,62 @@
+name: Build LinkSwift
+
+on:
+  pull_request:
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: userscript-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Build and test userscript
+        run: npm test
+      - uses: actions/upload-artifact@v7
+        with:
+          name: LinkSwift
+          path: （改）网盘直链下载助手.user.js
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' && !github.event.deleted
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: LinkSwift
+      - name: Update the userscript on the source branch
+        shell: bash
+        run: |
+          file='（改）网盘直链下载助手.user.js'
+          git add -- "$file"
+          if git diff --cached --quiet -- "$file"; then
+            echo "Userscript is already up to date."
+            exit 0
+          fi
+          remote_sha=$(git ls-remote origin "$GITHUB_REF" | cut -f1)
+          if [[ "$remote_sha" != "$GITHUB_SHA" ]]; then
+            echo "Branch has moved. Skipping outdated build."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "build: update LinkSwift userscript" -- "$file"
+          git push origin "HEAD:$GITHUB_REF"

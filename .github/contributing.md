@@ -27,7 +27,38 @@ Microsoft Edge > Supermium > 百分浏览器
 
 ## 开发指南
 
-首先，克隆本项目的 dev 分支……然后开始编码……
+克隆本项目的 `dev` 分支，使用 Node.js 24。只修改 `src/` 下的主脚本源码，根目录的 `（改）网盘直链下载助手.user.js` 会由构建命令重新生成。另一个「百度网盘会员青春版」脚本独立维护，不参与拼装。
+
+| 路径 | 内容 |
+| --- | --- |
+| [src/main.js](../src/main.js) | 油猴脚本闭包、各文件的拼装顺序、启动入口 |
+| [src/metadata.js](../src/metadata.js)、[src/config.js](../src/config.js) | 油猴脚本头、网盘接口及页面配置 |
+| [src/core/](../src/core/) | 状态、通用工具、网络请求、设置和站点选择 |
+| [src/providers/](../src/providers/) | 各家网盘的页面适配及直链获取 |
+| [src/download/](../src/download/) | 分片下载、任务、命令转换和下载界面 |
+| [src/download/clients/](../src/download/clients/) | IDM、Aria2 / MDM、比特彗星和 AB Download Manager 推送 |
+| [src/ui/](../src/ui/) | 设置窗口、主题、样式、事件和更新日志 |
+
+### 新增源码文件
+
+[构建脚本](../scripts/build.mjs) 只展开 `src/main.js` 中的两种指令。路径相对于 `src/`，每个源码文件应引用一次。
+
+- `// @include providers/aliyun.js` 在指令所在位置插入整个文件，适合声明变量和网盘适配器。
+- `// @members download/clients/aria2.mjs` 将对象成员插入当前对象。文件首尾各用一行 `export default {` 和 `};` 包裹，保留成员后的逗号。
+
+拼装时会保留原有缩进和模板字符串。所有模块共用同一个油猴脚本闭包，无需在浏览器中加载额外模块。构建不会自动修改版本号。
+
+### 本地验证与发布
+
+- `npm run build` 校验文件引用和脚本语法，生成根目录的主脚本。
+- `npm test` 重新构建并运行测试，包括对最终脚本的下载器测试。构建和测试只依赖 Node.js 内置模块。
+- 提交拉取请求时可以只提交源码。若本地已构建，请避免把根目录的产物改动一起暂存。
+
+[GitHub Actions](workflows/build-userscript.yml) 会在拉取请求、手动运行和推送到 `dev` 或 `main` 时构建并测试。从运行页面的 Artifacts 下载 `LinkSwift`，解压后可安装其中的 `.user.js`。
+
+只有推送到上述两个分支时才会回写。工作流使用内置的 `GITHUB_TOKEN`，需要仓库允许 `contents: write` 且分支规则允许机器人提交。若产物未变或分支已前进，则跳过提交。回写完成后，继续开发前先同步远端分支。
+
+### 提交说明
 
 为 base 编写的函数记得署上自己的帐号名/昵称，并加上 description……
 
