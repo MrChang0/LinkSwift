@@ -62,6 +62,7 @@
 // @match             *://*.123952.com/*
 // @match             *://*.123912.com/*
 // @connect           *
+// @connect           127.0.0.1
 // @connect           localhost
 // @connect           baidu.com
 // @connect           baidupcs.com
@@ -250,6 +251,10 @@
 						footer: `<p>适用于 <a href="https://www.youxiaohou.com/zh-cn/bitcomet.html" target="_blank" class="pl-a" data-no-instant="1"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-link"></use></svg>比特彗星</a></p>`,
 						normal: "点击打开 BC 地址以手动调起比特彗星下载，右键可复制 BC 地址",
 						sendto: "除非 BC 地址无法调起比特彗星，否则不建议使用此方式<br/><br/>由于比特彗星内置的远程下载 Web API 服务代码存在缺陷，请求可能会随机出现“发送失败 - 服务器返回空请求”错误，实际上客户端已成功开始下载<br/>由于脚本无法准确判断请求是否真正成功，即使出现错误，也会提示“成功”"
+					},
+					mdm: {
+						title: "MDM 下载",
+						footer: `<p>适用于 <a href="https://github.com/anefzaoui/misterdownloadmanager" target="_blank" class="pl-a" data-no-instant="1"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-link"></use></svg>Mister Download Manager</a>，请先启用 aria2 RPC 并配置密钥。</p>`
 					},
 					abdm: {
 						title: "ABDM 下载",
@@ -1490,43 +1495,30 @@
 		},
 
 		/**
-		 * Aria2 RPC 服务测试
-		 * @author hmjz100
-		 * @description 验证 `JSON-RPC` 接口可用性
-		 * @param {String} domain - 服务域名
-		 * @param {String} port - 服务端口
-		 * @param {String} path - RPC 路径
-		 * @param {String} token - 认证令牌
-		 * @returns {Promise<"success"|"fail">} 连接状态结果
+		 * 调用 Aria2 或 Mister Download Manager 的 JSON-RPC 接口
+		 * @author Codex
+		 * @description 仅返回 RPC 结果，避免在通用 POST 日志中记录密钥、直链和下载请求头。
 		 */
-		async testConnectToAria2(domain, port, path, token) {
-			return new Promise((resolve) => {
-				const rpc = { domain, port, path, token };
-				const url = `${rpc.domain}:${rpc.port}${rpc.path}`;
-				const rpcData = {
-					id: new Date().getTime(),
-					jsonrpc: "2.0",
-					method: "aria2.getVersion",
-					params: [`token:${rpc.token}`]
-				};
+		async requestAria2(type, rpc, method, params = []) {
+			const mdm = type === "mdm";
+			if (!rpc) return;
+			const token = mdm ? rpc.token?.trim() : rpc.token;
+			if (mdm && (!token || !/^https?:\/\//i.test(rpc.domain) || !rpc.port || !rpc.path?.startsWith("/"))) return;
+			const url = `${rpc.domain}:${rpc.port}${rpc.path}`;
+			const id = Date.now();
+			if (token) params = [`token:${token}`, ...params];
+			return new Promise(resolve => {
+				const fail = () => resolve();
 				base.xmlHttpRequest({
-					method: "POST", url, headers: {}, data: JSON.stringify(rpcData), responseType: "json", anonymous: false,
-					onloadstart() {
-						base.console.info("【LinkSwift】Post(start) Aria2Test\n请求地址：" + url + "\n请求内容：", rpcData);
+					method: "POST", url, responseType: "json", timeout: 15000,
+					...(mdm ? { anonymous: true, withCredentials: false, redirect: "error" } : { anonymous: false }),
+					headers: { "Accept": "application/json", "Content-Type": "application/json;charset=UTF-8" },
+					data: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+					onload({ status, response }) {
+						if (status !== 200 || response?.id !== id || response.error) return fail();
+						resolve(response.result);
 					},
-					onload(res) {
-						base.console.info("【LinkSwift】Post(load) Aria2Test\n请求地址：" + url + "\n请求结果：", res);
-						if (!res.response) return resolve("fail");
-						if (res.response?.error) {
-							resolve("fail");
-						} else {
-							resolve("success");
-						}
-					},
-					onerror(error) {
-						base.console.error("【LinkSwift】Post(error) Aria2Test\n请求失败", error);
-						resolve("fail");
-					},
+					onerror: fail, ontimeout: fail, onabort: fail
 				});
 			});
 		},
@@ -2286,6 +2278,20 @@
 					]
 				},
 				{
+					name: "setting_mdm_rpc",
+					value: [
+						{
+							domain: "http://127.0.0.1",
+							port: "6800",
+							path: "/jsonrpc",
+							token: "",
+							dir: "",
+							connections: "",
+							default: true
+						}
+					]
+				},
+				{
 					name: "setting_bitcomet_rpc",
 					value: [
 						{
@@ -2412,6 +2418,10 @@
 					<div>Aria2 服务器</div>
 					<button action="settings" type="aria2" class="${mount} btn default" data-back-to-setting="true"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-plug"/></svg><span>配置</span></button>
 				</label>
+				<label class="${mount} setting-item tip mdm" data-title="配置 Mister Download Manager 的 aria2 RPC 服务">
+					<div>Mister Download Manager 服务器</div>
+					<button action="settings" type="mdm" class="${mount} btn default" data-back-to-setting="true"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-plug"/></svg><span>配置</span></button>
+				</label>
 				<label class="${mount} setting-item tip bitcomet" data-title="有关比特彗星远程服务的配置">
 					<div>比特彗星服务器</div>
 					<button action="settings" type="bitcomet" class="${mount} btn default" data-back-to-setting="true"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-plug"/></svg><span>配置</span></button>
@@ -2442,7 +2452,7 @@
 				didOpen: (toast) => {
 					const element = $(toast);
 					if (target?.data?.().some(key => key.startsWith("backTo"))) element.find(".swal2-close").addClass(`${mount} tip`).attr("data-title", "返回上页").css({ "left": "10px", "right": "auto" }).text("◃");
-					if (target?.data?.("back-to-downloads")) element.find(".aria2, .bitcomet, .abdm, .other").hide();
+					if (target?.data?.("back-to-downloads")) element.find(".aria2, .mdm, .bitcomet, .abdm, .other").hide();
 				},
 				willClose: () => {
 					if (target?.data?.("back-to-downloads")) base.showMainDialog(config.base.dom.method[temp.mode].title, download.generateDOM(true), config.base.dom.method[temp.mode].footer);
@@ -2526,51 +2536,78 @@
 		},
 
 		/**
-		 * 显示 Aria2 服务设置界面
+		 * @author Codex
+		 * @description 切换 RPC 配置时更新表单，避免将已保存的 MDM 密钥回填到网盘页面。
+		 */
+		fillRpcInputs(inputs, rpc) {
+			inputs.each((_, input) => {
+				const [type, key] = $(input).data("type").split(".");
+				if (type === "mdm" && key === "token") {
+					$(input).val("").attr("placeholder", rpc.token ? "已保存，输入新密钥可替换" : "必填，粘贴 MDM 的 RPC 密钥，无需 token: 前缀");
+				} else {
+					$(input).val(rpc[key] || "");
+				}
+			});
+		},
+
+		/**
+		 * 显示 Aria2 或 MDM 服务设置界面
 		 * @author hmjz100
 		 * @description 包含 RPC 配置的交互界面
 		 * @see {@link https://www.youxiaohou.com/zh-cn/motrix.html#使用指南 RPC 配置说明}
 		 */
-		showAria2Setting(target) {
-			const AriaList = base.getValue("setting_aria2_rpc");
+		showAria2Setting(target, type = "aria2") {
+			const mdm = type === "mdm";
+			const key = `setting_${type}_rpc`;
+			const AriaList = base.getValue(key);
 			const AriaOptions = AriaList.map((item, index) => {
 				return `<option value="${index}"${item.default ? " selected" : ""}>${item.domain ? item.domain : ""}:${item.port ? item.port : ""}${item.path ? item.path : ""}</option>`;
 			}).join("");
 			let AriaSelected = AriaList.find(i => i.default);
-			const Aria2Setting = `<div style="text-align:center;"><a href="https://www.youxiaohou.com/zh-cn/motrix.html#使用指南" target="_blank" class="pl-a" data-no-instant="1"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-link"></use></svg> RPC配置说明</a>，适用于 Aria2 推送下载</div>
+			const help = mdm
+				? `在 Mister Download Manager 的「选项 → 远程 → <a href="https://github.com/anefzaoui/misterdownloadmanager/blob/main/docs/aria2-rpc.md" target="_blank" class="pl-a" data-no-instant="1">aria2 RPC</a>」中启用服务，复制密钥并点击确定。仅向可信的服务器推送直链和请求头。`
+				: `<a href="https://www.youxiaohou.com/zh-cn/motrix.html#使用指南" target="_blank" class="pl-a" data-no-instant="1"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-link"></use></svg> RPC配置说明</a>，适用于 Aria2 推送下载`;
+			const Aria2Setting = `<div style="text-align:center;">${help}</div>
 				<label class="${mount} setting-item">
 					<div>默认配置</div>
 					<div>
-						<select class="${mount} input swal2-select listener-rpc-select" data-type="aria2" style="max-width:50%;min-width:auto">
+						<select class="${mount} input swal2-select listener-rpc-select" data-type="${type}" style="max-width:50%;min-width:auto">
 							${AriaOptions}<option value="new">+ 创建新项目</option>
 						</select>
-						<button class="${mount} btn danger listener-rpc-delete" data-type="aria2"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-x-mark"/></svg><span>删除</span></button>
-						<button class="${mount} btn listener-rpc-test" data-type="aria2" style="margin-left:0"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-plug"/></svg><span>测试</span></button>
+						<button class="${mount} btn danger listener-rpc-delete" data-type="${type}"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-x-mark"/></svg><span>删除</span></button>
+						<button class="${mount} btn listener-rpc-test" data-type="${type}" style="margin-left:0"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-plug"/></svg><span>测试</span></button>
 					</div>
 				</label>
 				<label class="${mount} setting-item">
 					<div>服务主机</div>
-					<input type="text" autocomplete="off" placeholder="主机名，仅支持以及需带上 http(s)://，不支持 ws" class="${mount} input swal2-input listener-rpc-input" data-type="aria2.domain" value="">
+					<input type="text" autocomplete="off" placeholder="主机名，仅支持以及需带上 http(s)://，不支持 ws" class="${mount} input swal2-input listener-rpc-input" data-type="${type}.domain" value="">
 				</label>
 				<label class="${mount} setting-item">
 					<div>服务端口</div>
-					<input type="text" autocomplete="off" placeholder="端口号，例如 Motrix 为 16800，Aria2 为 6800" class="${mount} input swal2-input listener-rpc-input" data-type="aria2.port" value="">
+					<input type="text" autocomplete="off" placeholder="${mdm ? "MDM 默认端口为 6800" : "端口号，例如 Motrix 为 16800，Aria2 为 6800"}" class="${mount} input swal2-input listener-rpc-input" data-type="${type}.port" value="">
 				</label>
 				<label class="${mount} setting-item">
 					<div>服务路径</div>
-					<input type="text" autocomplete="off" placeholder="访问路径，一般是 /jsonrpc" class="${mount} input swal2-input listener-rpc-input" data-type="aria2.path" value="">
+					<input type="text" autocomplete="off" placeholder="访问路径，一般是 /jsonrpc" class="${mount} input swal2-input listener-rpc-input" data-type="${type}.path" value="">
 				</label>
 				<label class="${mount} setting-item">
 					<div>服务密钥</div>
-					<input type="text" autocomplete="off" placeholder="无密钥无需填写" class="${mount} input swal2-input listener-rpc-input" data-type="aria2.token" value="">
+					<input type="${mdm ? "password" : "text"}" autocomplete="off" placeholder="${mdm ? "" : "无密钥无需填写"}" class="${mount} input swal2-input listener-rpc-input" data-type="${type}.token" value="">
 				</label>
 				<label class="${mount} setting-item">
 					<div>存储路径</div>
-					<input type="text" autocomplete="off" placeholder="文件下载后保存路径，例如 D:\\Downloads\\，留空则默认" class="${mount} input swal2-input listener-rpc-input" data-type="aria2.dir" value="">
-				</label>`;
+					<input type="text" autocomplete="off" placeholder="文件下载后保存路径，例如 D:\\Downloads\\，留空则默认" class="${mount} input swal2-input listener-rpc-input" data-type="${type}.dir" value="">
+				</label>
+				${mdm ? `<label class="${mount} setting-item">
+					<div>每个文件的连接数</div>
+					<select class="${mount} input swal2-select listener-rpc-input" data-type="mdm.connections">
+						<option value="">跟随 MDM 设置</option>
+						${[1, 2, 4, 8, 16, 32, 64, 128].map(n => `<option value="${n}">${n}</option>`).join("")}
+					</select>
+				</label>` : ""}`;
 			Swal.fire({
 				...temp.swalDefault,
-				title: "Aria2 服务设置",
+				title: mdm ? "MDM 服务设置" : "Aria2 服务设置",
 				html: Aria2Setting,
 				icon: "info",
 				iconHtml: "⚙︎",
@@ -2581,16 +2618,12 @@
 				didOpen: (toast) => {
 					const element = $(toast);
 					if (Object.keys(target.data()).some(key => key.startsWith("backTo"))) element.find(".swal2-close").addClass(`${mount} tip`).attr("data-title", "返回上页").css({ "left": "10px", "right": "auto" }).text("◃");
-					if (AriaSelected) {
-						element.find(".listener-rpc-input").each((_, input) => {
-							const type = $(input).data("type").split(".")[1];
-							$(input).val(AriaSelected[type] || "");
-						});
-					} else {
+					if (!AriaSelected) {
 						AriaList[0].default = true;
-						base.setValue("setting_aria2_rpc", AriaList);
+						base.setValue(key, AriaList);
 						AriaSelected = AriaList[0];
 					}
+					base.fillRpcInputs(element.find(".listener-rpc-input"), AriaSelected);
 				},
 				willClose: () => {
 					if (target?.data?.("back-to-setting")) base.showSetting();
@@ -3567,7 +3600,8 @@
 				switch (type) {
 					case "idm": base.showIDMSetting(target); break;
 					case "curl": base.showSetting(target); break;
-					case "aria2": base.showAria2Setting(target); break;
+					case "aria2":
+					case "mdm": base.showAria2Setting(target, type); break;
 					case "bitcomet": base.showBitcometSetting(target); break;
 					case "abdm": base.showABDMSetting(target); break;
 					default: break;
@@ -3579,17 +3613,14 @@
 				const type = target.data("type");
 				const list = base.getValue(`setting_${type}_rpc`);
 				if (selectedIndex === "new") {
-					return $(".listener-rpc-input").val("");
+					return base.fillRpcInputs($(".listener-rpc-input"), {});
 				} else if (list[selectedIndex]) {
 					list.forEach(item => {
-						if (item.default) delete item.default;
+						item.default = false;
 					});
 					list[selectedIndex].default = true;
 					base.setValue(`setting_${type}_rpc`, list);
-					$(".listener-rpc-input").each((_, input) => {
-						const type = $(input).data("type").split(".")[1];
-						$(input).val(list[selectedIndex][type] || "");
-					});
+					base.fillRpcInputs($(".listener-rpc-input"), list[selectedIndex]);
 				}
 			});
 			$doc.on("input", ".listener-rpc-input", async (e) => {
@@ -3602,7 +3633,7 @@
 				let selectedIndex = $(".listener-rpc-select option:selected").val();
 				if (selectedIndex === "new") {
 					list.forEach((item) => {
-						if (item.default) delete item.default;
+						item.default = false;
 					});
 					list.push({
 						domain: "",
@@ -3634,7 +3665,7 @@
 				const type = target.data("type");
 				let list = base.getValue(`setting_${type}_rpc`);
 				const selectedIndex = parseInt($(".listener-rpc-select option:selected").val(), 10);
-				if (selectedIndex === "new" || !confirm("您确定要删除此项目吗？")) return;
+				if (Number.isNaN(selectedIndex) || !confirm("您确定要删除此项目吗？")) return;
 				list = list.filter((_, i) => i !== selectedIndex);
 				if (list.length === 0) return alert("至少保留一个配置");
 				const newDefaultIndex = selectedIndex === 0 ? 0 : selectedIndex - 1;
@@ -3645,10 +3676,7 @@
 					return `<option value="${index}"${item.default ? " selected" : ""}>${item.domain ? item.domain : ""}:${item.port ? item.port : ""}${item.path ? item.path : ""}</option>`;
 				}).join("");
 				select.html(`${options}<option value="new">+ 创建新项目</option>`);
-				$(".listener-rpc-input").each((_, input) => {
-					const key = $(input).data("type").split(".")[1];
-					$(input).val(list[newDefaultIndex][key] || "");
-				});
+				base.fillRpcInputs($(".listener-rpc-input"), list[newDefaultIndex]);
 			});
 			$doc.on("click", ".listener-rpc-test", async (e) => {
 				e.preventDefault();
@@ -3663,14 +3691,12 @@
 					target.data("testing", "true");
 					text.html("等待");
 					target.css({ "opacity": "0.9" });
-					const selected = list.find(i => i.default);
-					let result = "fail"
-					if (type === "aria2") {
-						const domain = selected.domain,
-							port = selected.port,
-							path = selected.path,
-							token = selected.token;
-						result = await base.testConnectToAria2(domain, port, path, token);
+					const selected = list[selectedIndex];
+					let result = "fail";
+					if (type === "aria2" || type === "mdm") {
+						const version = await base.requestAria2(type, selected, "aria2.getVersion").catch(() => null);
+						const isMDM = version?.server?.startsWith("Mister Download Manager") || version?.enabledFeatures?.some(feature => feature.startsWith("Mister Download Manager"));
+						if (version?.version && (type === "aria2" || isMDM)) result = "success";
 					} else if (type === "abdm") {
 						const domain = selected.domain,
 							port = selected.port;
@@ -3680,7 +3706,7 @@
 						text.html("成功");
 						target.css({ "background-color": "#52c41a" });
 					} else {
-						text.html("失败");
+						text.text(type === "mdm" && !selected.token?.trim() ? "请填写密钥" : "失败");
 						target.css({ "background-color": "#cb1616" });
 					}
 					target.css({ "opacity": "" });
@@ -3746,7 +3772,6 @@
 			});
 			$doc.on("click", ".pl-button-mode", async (e) => {
 				temp.mode = e.currentTarget.dataset.mode;
-				console.info(e, temp, base.isType(temp.main?.getLink));
 				if (!temp.mode) return;
 				if (!base.isType(temp.main?.getLink).includes("function")) return;
 				Swal.fire({
@@ -5100,7 +5125,8 @@ button.downloadSubtitle:disabled {
 				try {
 					switch (type) {
 						case "idm": res = await download.tools.sendTo.idm(link, name, size, headers); break;
-						case "aria2": res = await download.tools.sendTo.aria2(link, name, headers); break;
+						case "aria2":
+						case "mdm": res = await download.tools.sendTo.aria2(link, name, headers, type); break;
 						case "bitcomet": res = await download.tools.sendTo.bitcomet(link, name, headers); break;
 						case "abdm": res = await download.tools.sendTo.abdm(link, name, headers); break;
 						default: break;
@@ -5115,7 +5141,8 @@ button.downloadSubtitle:disabled {
 				if (res === "success") {
 					target.removeClass("danger success").addClass("success").html(`<svg class="pl-icon"><use xlink:href="#pl-icon-fa-check"></use></svg> 发送成功啦~`).animate({ opacity: "0.5" }, "slow");
 				} else {
-					target.addClass("danger").text("发送失败！请检查网络及配置").animate({ opacity: "0.5" }, "slow");
+					const error = type === "mdm" ? "推送失败，请检查 MDM 的 RPC 地址和密钥" : "发送失败！请检查网络及配置";
+					target.addClass("danger").text(error).animate({ opacity: "0.5" }, "slow");
 				}
 				await base.sleep(3000);
 				target.removeClass("danger success").removeData("state").html(originalHtml).css("opacity", "");
@@ -5294,12 +5321,12 @@ button.downloadSubtitle:disabled {
 							<button action="sendto" type="bitcomet" class="${mount} btn info mini tip" data-title="${config.base.dom.method.bitcomet.sendto}"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-up"/></svg><span>推送至下载器</span></button>
 						</div>`);
 					}
-					if (temp.mode === "abdm") {
+					if (temp.mode === "abdm" || temp.mode === "mdm") {
 						content.find(`.${mount}.main`).append(`<div class="item" data-index="${i}">
 
-							<div class="${mount} name tip" data-size="${size}"><div class="name">${name}</div><div class="size">${base.sizeFormat(size)}</div></div>
+							<div class="${mount} name tip" data-size="${size}"><div class="name">${$("<div>").text(name).html()}</div><div class="size">${base.sizeFormat(size)}</div></div>
 
-							<button action="sendto" type="abdm" class="link ${mount} btn default mini"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-up"/></svg><span>推送地址到 ABDM 下载器</span></button>
+							<button action="sendto" type="${temp.mode}" class="link ${mount} btn default mini"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-up"/></svg><span>推送地址到 ${temp.mode.toUpperCase()} 下载器</span></button>
 						</div>`);
 					}
 				}
@@ -5337,11 +5364,11 @@ button.downloadSubtitle:disabled {
 
 				if (files.length >= 2) content.find(`.${mount}.extra`).append(`<button action="copy" type="all.file.cmd.bitcomet" class="${mount} btn default mini tip" data-title="${config.base.dom.copy.all.bitcomet}"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-copy"/></svg>复制全部 BC 地址</button>`);
 				if (files.length >= 2) content.find(`.${mount}.extra`).append(`<button action="all" type="sendto.bitcomet" class="${mount} btn info mini tip" data-title="${config.base.dom.method.bitcomet.sendto}"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-up"/></svg>全部推送至下载器</button>`);
-			} else if (temp.mode === "abdm") {
-				const rpc = base.getValue("setting_abdm_rpc").find(i => i.default);
+			} else if (temp.mode === "abdm" || temp.mode === "mdm") {
+				const rpc = base.getValue(`setting_${temp.mode}_rpc`).find(i => i.default);
 
-				content.find(`.${mount}.extra`).append(`<button action="settings" type="abdm" class="${mount} btn warning mini tip" data-title="${rpc.domain + ":" + rpc.port}" data-back-to-downloads="true"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-gear"/></svg>修改服务参数</button>`);
-				if (files.length >= 2) content.find(`.${mount}.extra`).append(`<button action="all" type="sendto.abdm" class="${mount} btn default mini"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-up"/></svg>全部推送至下载器</button>`);
+				content.find(`.${mount}.extra`).append(`<button action="settings" type="${temp.mode}" class="${mount} btn warning mini tip" data-title="${rpc.domain + ":" + rpc.port + (rpc.path || "")}" data-back-to-downloads="true"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-gear"/></svg>修改服务参数</button>`);
+				if (files.length >= 2) content.find(`.${mount}.extra`).append(`<button action="all" type="sendto.${temp.mode}" class="${mount} btn default mini"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-up"/></svg>全部推送至下载器</button>`);
 			}
 			function updateTooltip($element, value) {
 				if (!value) return;
@@ -5531,50 +5558,36 @@ button.downloadSubtitle:disabled {
 					});
 				},
 				/**
-				 * 发送地址到 Aria2 下载器
+				 * 通过 aria2 RPC 推送到 Aria2 或 Mister Download Manager
 				 * @author 油小猴
 				 * @author hmjz100
 				 * @param {String} link - 下载地址
 				 * @param {String} filename - 文件名
-				 * @param {Array} [headers] - 请求头对象（可选）
+				 * @param {Object} [headers] - 请求头对象（可选）
+				 * @param {"aria2"|"mdm"} [type] - 下载器类型
 				 * @returns {Promise<"success"|"fail">} 发送态结果
 				 */
-				async aria2(link, filename, headers) {
-					if (!this.aria2.lock) this.aria2.lock = Promise.resolve();
-					return this.aria2.lock = this.aria2.lock.then(async () => {
+				async aria2(link, filename, headers, type = "aria2") {
+					const rpc = base.getValue(`setting_${type}_rpc`).find(i => i.default);
+					const queues = this.aria2.queues ??= {};
+					// 两个下载器分别排队，单个任务失败不影响后续推送。
+					const previous = queues[type] || Promise.resolve();
+					return queues[type] = previous.then(async () => {
 						headers = base.standHeaders(headers);
-						const header_parts = [];
-						for (const [key, value] of Object.entries(headers)) {
-							header_parts.push(`${key}: ${value}`);
+						const options = {
+							out: filename,
+							header: Object.entries(headers).map(([key, value]) => `${key}: ${value}`),
+							"user-agent": headers["User-Agent"],
+							referer: headers.Referer || `${location.origin}/`
+						};
+						if (rpc.dir) options.dir = rpc.dir;
+						if (type === "mdm" && rpc.connections) {
+							options.split = rpc.connections;
+							options["max-connection-per-server"] = rpc.connections;
 						}
-						const list = base.getValue("setting_aria2_rpc");
-						const selected = list.find(i => i.default);
-						const rpc = {
-							domain: selected.domain,
-							port: selected.port,
-							path: selected.path,
-							dir: selected.dir,
-							token: selected.token
-						};
-						const url = `${rpc.domain}:${rpc.port}${rpc.path}`;
-						const dir = (rpc.dir !== null && rpc.dir !== "") ? rpc.dir : undefined;
-						const data = {
-							id: new Date().getTime(),
-							jsonrpc: "2.0",
-							method: "aria2.addUri",
-							params: [[link], {
-								...(dir !== undefined && dir !== "" ? { dir } : {}),
-								...(headers?.["User-Agent"] ? { "user-agent": headers["User-Agent"] } : {}),
-								...(headers?.["Referer"] ? { "referer": headers["Referer"] } : { "referer": `${location.origin}/` }),
-								out: filename,
-								header: header_parts
-							}]
-						};
-						if (rpc.token) data.params.unshift(`token:${rpc.token}`);
-						const res = await base.post(url, data, { "Accept": "application/json", "Content-Type": "application/json;charset=UTF-8" }, "json", false);
-						if (res.result) return "success";
-						return "fail";
-					});
+						const gid = await base.requestAria2(type, rpc, "aria2.addUri", [[link], options]);
+						return typeof gid === "string" && gid ? "success" : "fail";
+					}).catch(() => "fail");
 				},
 				/**
 				 * 发送地址到比特彗星下载器
@@ -6182,6 +6195,7 @@ button.downloadSubtitle:disabled {
 						<div class="g-button-menu pl-button-mode" data-mode="api"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-downward"/></svg><span>API 下载</span></div>
 						<div class="g-button-menu pl-button-mode" data-mode="curl"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-plug"/></svg><span>cURL 下载</span></div>
 						<div class="g-button-menu pl-button-mode" data-mode="aria2"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>Aria2 下载</span></div>
+						<div class="g-button-menu pl-button-mode" data-mode="mdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>MDM 下载</span></div>
 						<div class="g-button-menu pl-button-mode" data-mode="bitcomet"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>彗星下载</span></div>
 						<div class="g-button-menu pl-button-mode" data-mode="abdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>ABDM 下载</span></div>
 						<div class="g-button-menu pl-button-mode listener-open-setting"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-gear"/></svg><span>助手设置</span></div>
@@ -6205,6 +6219,7 @@ button.downloadSubtitle:disabled {
 							<li class="sub cursor-p pl-button-mode" data-mode="api"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-downward"/></svg><span>API 下载</span></li>
 							<li class="sub cursor-p pl-button-mode" data-mode="curl"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-plug"/></svg><span>cURL 下载</span></li>
 							<li class="sub cursor-p pl-button-mode" data-mode="aria2"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>Aria2 下载</span></li>
+							<li class="sub cursor-p pl-button-mode" data-mode="mdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>MDM 下载</span></li>
 							<li class="sub cursor-p pl-button-mode" data-mode="bitcomet"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>彗星下载</span></li>
 							<li class="sub cursor-p pl-button-mode" data-mode="abdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>ABDM 下载</span></li>
 							<li class="sub cursor-p pl-button-mode listener-open-setting"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-gear"/></svg><span>助手设置</span></li>
@@ -6248,6 +6263,7 @@ button.downloadSubtitle:disabled {
 						<li class="sub cursor-p pl-button-mode" data-mode="api"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-downward"/></svg><span>API 下载</span></li>
 						<li class="sub cursor-p pl-button-mode" data-mode="curl"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-plug"/></svg><span>cURL 下载</span></li>
 						<li class="sub cursor-p pl-button-mode" data-mode="aria2"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>Aria2 下载</span></li>
+						<li class="sub cursor-p pl-button-mode" data-mode="mdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>MDM 下载</span></li>
 						<li class="sub cursor-p pl-button-mode" data-mode="bitcomet"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>彗星下载</span></li>
 						<li class="sub cursor-p pl-button-mode" data-mode="abdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>ABDM 下载</span></li>
 						<li class="sub cursor-p pl-button-mode listener-open-setting"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-gear"/></svg><span>助手设置</span></li>
@@ -6269,6 +6285,7 @@ button.downloadSubtitle:disabled {
 						<li class="sub cursor-p pl-button-mode" data-mode="api"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-downward"/></svg><span>API 下载</span></li>
 						<li class="sub cursor-p pl-button-mode" data-mode="curl"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-plug"/></svg><span>cURL 下载</span></li>
 						<li class="sub cursor-p pl-button-mode" data-mode="aria2"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>Aria2 下载</span></li>
+						<li class="sub cursor-p pl-button-mode" data-mode="mdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>MDM 下载</span></li>
 						<li class="sub cursor-p pl-button-mode" data-mode="bitcomet"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>彗星下载</span></li>
 						<li class="sub cursor-p pl-button-mode" data-mode="abdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>ABDM 下载</span></li>
 						<li class="sub cursor-p pl-button-mode listener-open-setting"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-gear"/></svg><span>助手设置</span></li>
@@ -6889,6 +6906,7 @@ button.downloadSubtitle:disabled {
 						<li class="pl-button-mode" data-mode="api"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-downward"/></svg><span>API 下载</span></li>
 						<li class="pl-button-mode" data-mode="curl"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-plug"/></svg><span>cURL 下载</span></li>
 						<li class="pl-button-mode" data-mode="aria2"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>Aria2 下载</span></li>
+						<li class="pl-button-mode" data-mode="mdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>MDM 下载</span></li>
 						<li class="pl-button-mode" data-mode="bitcomet"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>彗星下载</span></li>
 						<li class="pl-button-mode" data-mode="abdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>ABDM 下载</span></li>
 						<li class="pl-button-mode listener-open-setting"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-gear"/></svg><span>助手设置</span></li>
@@ -7163,6 +7181,7 @@ button.downloadSubtitle:disabled {
 						<li class="pl-button-mode" data-mode="api"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-downward"/></svg><span>API 下载</span></li>
 						<li class="pl-button-mode" data-mode="curl"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-plug"/></svg><span>cURL 下载</span></li>
 						<li class="pl-button-mode" data-mode="aria2"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>Aria2 下载</span></li>
+						<li class="pl-button-mode" data-mode="mdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>MDM 下载</span></li>
 						<li class="pl-button-mode" data-mode="bitcomet"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>彗星下载</span></li>
 						<li class="pl-button-mode" data-mode="abdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>ABDM 下载</span></li>
 						<li class="pl-button-mode listener-open-setting"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-gear"/></svg><span>助手设置</span></li>
@@ -7437,6 +7456,7 @@ button.downloadSubtitle:disabled {
 					<li class="pl-button-mode" data-mode="api"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-downward"/></svg><span>API 下载</span></li>
 					<li class="pl-button-mode" data-mode="curl"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-plug"/></svg><span>cURL 下载</span></li>
 					<li class="pl-button-mode" data-mode="aria2"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>Aria2 下载</span></li>
+					<li class="pl-button-mode" data-mode="mdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>MDM 下载</span></li>
 					<li class="pl-button-mode" data-mode="bitcomet"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>彗星下载</span></li>
 					<li class="pl-button-mode" data-mode="abdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>ABDM 下载</span></li>
 					<li class="pl-button-mode listener-open-setting"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-gear"/></svg><span>助手设置</span></li>
@@ -7650,6 +7670,7 @@ button.downloadSubtitle:disabled {
 						<li class="pl-button-mode" data-mode="api"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-downward"/></svg><span>API 下载</span></li>
 						<li class="pl-button-mode" data-mode="curl"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-plug"/></svg><span>cURL 下载</span></li>
 						<li class="pl-button-mode" data-mode="aria2"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>Aria2 下载</span></li>
+						<li class="pl-button-mode" data-mode="mdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>MDM 下载</span></li>
 						<li class="pl-button-mode" data-mode="bitcomet"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>彗星下载</span></li>
 						<li class="pl-button-mode" data-mode="abdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>ABDM 下载</span></li>
 						<li class="pl-button-mode listener-open-setting"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-gear"/></svg><span>助手设置</span></li>
@@ -7990,6 +8011,7 @@ button.downloadSubtitle:disabled {
 					<li class="pl-button-mode" data-mode="api"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-downward"/></svg><span>API 下载</span></li>
 					<li class="pl-button-mode" data-mode="curl"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-plug"/></svg><span>cURL 下载</span></li>
 					<li class="pl-button-mode" data-mode="aria2"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>Aria2 下载</span></li>
+					<li class="pl-button-mode" data-mode="mdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>MDM 下载</span></li>
 					<li class="pl-button-mode" data-mode="bitcomet"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>彗星下载</span></li>
 					<li class="pl-button-mode" data-mode="abdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>ABDM 下载</span></li>
 					<li class="pl-button-mode listener-open-setting"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-gear"/></svg><span>助手设置</span></li>
@@ -8325,6 +8347,7 @@ button.downloadSubtitle:disabled {
 							<li class="pl-button-mode" data-mode="api"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-downward"/></svg><span>API 下载</span></li>
 							<li class="pl-button-mode" data-mode="curl"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-plug"/></svg><span>cURL 下载</span></li>
 							<li class="pl-button-mode" data-mode="aria2"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>Aria2 下载</span></li>
+							<li class="pl-button-mode" data-mode="mdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>MDM 下载</span></li>
 							<li class="pl-button-mode" data-mode="bitcomet"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>彗星下载</span></li>
 							<li class="pl-button-mode" data-mode="abdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>ABDM 下载</span></li>
 							<li class="pl-button-mode listener-open-setting"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-gear"/></svg><span>助手设置</span></li>
@@ -8349,6 +8372,7 @@ button.downloadSubtitle:disabled {
 						<li class="pl-button-mode" data-mode="api"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-downward"/></svg><span>API 下载</span></li>
 						<li class="pl-button-mode" data-mode="curl"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-plug"/></svg><span>cURL 下载</span></li>
 						<li class="pl-button-mode" data-mode="aria2"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>Aria2 下载</span></li>
+						<li class="pl-button-mode" data-mode="mdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>MDM 下载</span></li>
 						<li class="pl-button-mode" data-mode="bitcomet"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>彗星下载</span></li>
 						<li class="pl-button-mode" data-mode="abdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>ABDM 下载</span></li>
 						<li class="pl-button-mode listener-open-setting"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-gear"/></svg><span>助手设置</span></li>
@@ -8637,6 +8661,7 @@ button.downloadSubtitle:disabled {
 						<li class="pl-button-mode" data-mode="api"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-downward"/></svg><span>API 下载</span></li>
 						<li class="pl-button-mode" data-mode="curl"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-plug"/></svg><span>cURL 下载</span></li>
 						<li class="pl-button-mode" data-mode="aria2"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>Aria2 下载</span></li>
+						<li class="pl-button-mode" data-mode="mdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>MDM 下载</span></li>
 						<li class="pl-button-mode" data-mode="bitcomet"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>彗星下载</span></li>
 						<li class="pl-button-mode" data-mode="abdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>ABDM 下载</span></li>
 						<li class="pl-button-mode listener-open-setting"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-gear"/></svg><span>助手设置</span></li>
@@ -8658,6 +8683,7 @@ button.downloadSubtitle:disabled {
 						<li class="pl-button-mode" data-mode="api"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-downward"/></svg><span>API 下载</span></li>
 						<li class="pl-button-mode" data-mode="curl"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-plug"/></svg><span>cURL 下载</span></li>
 						<li class="pl-button-mode" data-mode="aria2"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>Aria2 下载</span></li>
+						<li class="pl-button-mode" data-mode="mdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>MDM 下载</span></li>
 						<li class="pl-button-mode" data-mode="bitcomet"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>彗星下载</span></li>
 						<li class="pl-button-mode" data-mode="abdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>ABDM 下载</span></li>
 						<li class="pl-button-mode listener-open-setting"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-gear"/></svg><span>助手设置</span></li>
@@ -9208,6 +9234,7 @@ button.downloadSubtitle:disabled {
 						<li class="pl-button-mode" data-mode="api"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-downward"/></svg><span>API 下载</span></li>
 						<li class="pl-button-mode" data-mode="curl"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-plug"/></svg><span>cURL 下载</span></li>
 						<li class="pl-button-mode" data-mode="aria2"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>Aria2 下载</span></li>
+						<li class="pl-button-mode" data-mode="mdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>MDM 下载</span></li>
 						<li class="pl-button-mode" data-mode="bitcomet"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>彗星下载</span></li>
 						<li class="pl-button-mode" data-mode="abdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>ABDM 下载</span></li>
 						<li class="pl-button-mode listener-open-setting"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-gear"/></svg><span>助手设置</span></li>
@@ -9229,6 +9256,7 @@ button.downloadSubtitle:disabled {
 						<li class="pl-button-mode" data-mode="api"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-downward"/></svg><span>API 下载</span></li>
 						<li class="pl-button-mode" data-mode="curl"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-plug"/></svg><span>cURL 下载</span></li>
 						<li class="pl-button-mode" data-mode="aria2"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>Aria2 下载</span></li>
+						<li class="pl-button-mode" data-mode="mdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>MDM 下载</span></li>
 						<li class="pl-button-mode" data-mode="bitcomet"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>彗星下载</span></li>
 						<li class="pl-button-mode" data-mode="abdm"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-cloud-arrow-down"/></svg><span>ABDM 下载</span></li>
 						<li class="pl-button-mode listener-open-setting"><svg class="pl-icon"><use xlink:href="#pl-icon-fa-gear"/></svg><span>助手设置</span></li>
@@ -9297,7 +9325,8 @@ button.downloadSubtitle:disabled {
 			const mountElem = $(`<${mount} class="${mount}" />`);
 			temp.mount = mountElem;
 
-			unsafeWindow.SL = { temp, base };
+			// 不向网盘页面暴露可读写 RPC 密钥的 base.getValue / setValue。
+			unsafeWindow.SL = { temp };
 
 			base.waitForKeyElements(`html:not(:has(> .${mount})) head`, (element) => {
 				if ($(`.${mount}`).length > 0) return;

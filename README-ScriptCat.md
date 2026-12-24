@@ -92,6 +92,10 @@
 <img src="https://starchart.cc/hmjz100/LinkSwift.svg?variant=adaptive&amp;line=%23574ab8" alt="Starchart"><br/>Github 星标历史
 </center>
 
+#### 使用 MDM 多线程下载
+
+在 [Mister Download Manager](https://github.com/anefzaoui/misterdownloadmanager) 的「选项 → 远程 → [aria2 RPC](https://github.com/anefzaoui/misterdownloadmanager/blob/main/docs/aria2-rpc.md)」启用服务，复制密钥并确认。在「助手设置 → Mister Download Manager 服务器」中粘贴密钥并测试，选中文件后使用「MDM 下载」单独或批量推送。每个文件的连接数默认跟随 MDM，也可自行选择。推送可能包含网盘 Cookie，请仅使用可信的 RPC 服务。
+
 #### 反馈
 
 如果喜欢的话还请留个 [好评](https://scriptcat.org/zh-CN/script-show-page/1604/comment) 和 [星标](https://github.com/hmjz100/LinkSwift) 哦\~或者随便给脚本评个分也行的(>\_<)，还可以来[看看我的其他脚本!](https://scriptcat.org/users/114812)

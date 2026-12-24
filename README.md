@@ -114,6 +114,14 @@
 - 本脚本发布至脚本猫: [https://scriptcat.org/script-show-page/1604](https://scriptcat.org/script-show-page/1604)
   - 还有 OpenUserJS: [https://openuserjs.org/scripts/hmjz100/LinkSwift](https://openuserjs.org/scripts/hmjz100/LinkSwift)
 
+#### 使用 Mister Download Manager 多线程下载
+
+1. 打开 [Mister Download Manager（MDM）](https://github.com/anefzaoui/misterdownloadmanager) 的「选项 → 远程 → [aria2 RPC](https://github.com/anefzaoui/misterdownloadmanager/blob/main/docs/aria2-rpc.md)」，启用服务，复制密钥并点击「确定」。
+2. 在 LinkSwift「助手设置 → Mister Download Manager 服务器」中粘贴密钥，点击「测试」。默认地址为 `http://127.0.0.1:6800/jsonrpc`，如果端口已被 Aria2 占用，请在两处为 MDM 指定相同的空闲端口。
+3. 选中网盘文件，点击「下载助手 → MDM 下载」，按文件推送或选择「全部推送至下载器」。每个文件的连接数默认跟随 MDM，也可在助手中单独选择。实际并发数受 MDM 设置和下载服务器的分段支持限制。
+
+MDM 与 Aria2 的配置相互独立。推送时可能包含带签名的直链和网盘 Cookie，请仅使用可信的 RPC 服务。
+
 #### 卑微的小标题
 
 ~~这个脚本只有一个人在修改\~~~ 如果喜欢的话还请留个 Star 哦\~   
